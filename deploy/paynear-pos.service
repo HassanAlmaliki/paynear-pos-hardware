@@ -1,0 +1,129 @@
+[Unit]
+Description=Paynear POS Terminal App
+After=network.target
+
+[Service]
+# ── Framebuffer rendering for ILI9341 320×240 (no X11 needed) ──
+Environment=QT_QPA_PLATFORM=linuxfb:fb=/dev/fb1:size=320x240
+Environment=QT_QPA_FB_HIDECURSOR=1
+Environment=QT_QPA_EVDEV_TOUCHSCREEN_PARAMETERS=/dev/input/event0:rotate=0
+# Disable HiDPI scaling — render at native 320×240 pixels
+Environment=QT_AUTO_SCREEN_SCALE_FACTOR=0
+Environment=QT_SCREEN_SCALE_FACTORS=1
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/pos_terminal
+ExecStart=/usr/bin/python3 main.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+# ══════════════════════════════════════════════════════════════
+# دليل التثبيت — Raspberry Pi + ILI9341 + XPT2046
+# ══════════════════════════════════════════════════════════════
+#
+# ─── 0. إعداد الشاشة ILI9341 2.8" SPI LCD ───
+#
+#    أضف الأسطر التالية إلى /boot/config.txt:
+#
+#      # تفعيل SPI
+#      dtparam=spi=on
+#
+#      # درايفر الشاشة ILI9341 على SPI0 CE1 (GPIO 7)
+#      # speed: سرعة SPI بالهرتز (32 ميجا = أفضل أداء)
+#      # rotate: دوران الشاشة (0/90/180/270)
+#      # fps: معدل التحديث
+#      dtoverlay=fbtft,spi0-1,ili9341,speed=32000000,rotate=0,fps=30
+#      dtoverlay=fbtft,spi0-1,ili9341,dc_pin=24,reset_pin=27,led_pin=17
+#
+#      # بديل: استخدام dtoverlay جاهز إذا كان متاحاً
+#      # dtoverlay=piscreen,speed=32000000,rotate=0
+#
+#      # إعدادات HDMI (لـ fbcp)
+#      hdmi_force_hotplug=1
+#      hdmi_cvt=320 240 60 1 0 0 0
+#      hdmi_group=2
+#      hdmi_mode=87
+#      display_rotate=0
+#
+#    ─── 0.1 إعداد اللمس XPT2046/ADS7846 ───
+#
+#      أضف سطر dtoverlay للمس (في /boot/config.txt أيضاً):
+#
+#      dtoverlay=ads7846,cs=1,penirq=22,penirq_pull=2,speed=1000000
+#      dtoverlay=ads7846,swapxy=0,pmax=255,xohms=150,xmin=200,xmax=3900,ymin=200,ymax=3900
+#
+#    ─── 0.2 إعداد UART لقارئ PN532 NFC ───
+#
+#      أضف الأسطر التالية لتحرير UART من البلوتوث واستخدامه للقارئ:
+#
+#      enable_uart=1
+#      dtoverlay=disable-bt
+#
+#    ─── 0.3 تثبيت fbcp (Framebuffer Copy) ───
+#
+#      fbcp ينسخ محتوى fb0 (HDMI) إلى fb1 (SPI LCD):
+#
+#      sudo apt install cmake
+#      git clone https://github.com/tasanakorn/rpi-fbcp
+#      cd rpi-fbcp && mkdir build && cd build
+#      cmake .. && make
+#      sudo install fbcp /usr/local/bin/
+#
+#      أضف fbcp& إلى /etc/rc.local قبل exit 0
+#
+#    ─── 0.4 معايرة اللمس (اختياري) ───
+#
+#      sudo apt install libts-bin
+#      sudo TSLIB_FBDEVICE=/dev/fb1 TSLIB_TSDEVICE=/dev/input/event0 ts_calibrate
+#
+#      أو عبر evtest للتحقق:
+#      sudo apt install evtest
+#      sudo evtest /dev/input/event0
+#
+#      إذا كانت الإحداثيات معكوسة، عدّل INVERT_X/INVERT_Y/SWAP_XY
+#      في config.ini قسم [TOUCH]
+#
+# ─── 1. انقل مجلد pos_terminal بالكامل إلى /home/pi/pos_terminal
+#
+# ─── 2. قم بتثبيت المكتبات:
+#    sudo apt update
+#    sudo apt install python3-pyqt5 python3-pip fonts-noto-cjk-extra
+#    pip3 install -r requirements.txt
+#    (تأكد من تفعيل SPI من خلال sudo raspi-config > Interfacing Options > SPI)
+#
+# ─── 3. انسخ هذا الملف إلى مسار النظام:
+#    sudo cp deploy/paynear-pos.service /etc/systemd/system/
+#
+# ─── 4. قم بتحديث الـ systemd وتفعيل الخدمة:
+#    sudo systemctl daemon-reload
+#    sudo systemctl enable paynear-pos.service
+#    sudo systemctl start paynear-pos.service
+#
+# ─── 5. لمتابعة الأخطاء والسجلات:
+#    sudo journalctl -u paynear-pos.service -f
+#
+# ══════════════════════════════════════════════════════════════
+# استكشاف الأخطاء
+# ══════════════════════════════════════════════════════════════
+#
+# مشكلة: الشاشة لا تعرض شيء
+#   → تأكد أن fbcp يعمل: ps aux | grep fbcp
+#   → تأكد أن fb1 موجود: ls -la /dev/fb1
+#   → تأكد من dtoverlay في /boot/config.txt
+#
+# مشكلة: اللمس لا يستجيب
+#   → تحقق: sudo evtest /dev/input/event0
+#   → إذا لم يظهر event0، جرب event1 أو event2
+#   → تأكد من dtoverlay=ads7846 في /boot/config.txt
+#
+# مشكلة: اللمس معكوس أو منزاح
+#   → عدّل INVERT_X, INVERT_Y, SWAP_XY في config.ini [TOUCH]
+#   → أو استخدم ts_calibrate لإعادة المعايرة
+#
+# مشكلة: قارئ NFC (PN532) لا يعمل
+#   → تأكد من إضافة: enable_uart=1 و dtoverlay=disable-bt في /boot/config.txt
+#   → تأكد من التوصيل المتقاطع للـ UART (TX → RX و RX → TX)
+#   → تأكد من تثبيت مكتبة nfcpy: pip3 install nfcpy

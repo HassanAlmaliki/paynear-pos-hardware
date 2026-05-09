@@ -1,0 +1,4 @@
+PyQt5==5.15.9
+requests==2.31.0
+nfcpy==1.0.4
+RPi.GPIO==0.7.1
